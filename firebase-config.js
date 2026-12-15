@@ -1,9 +1,9 @@
-// Firebase 콘솔 > 프로젝트 설정 > 내 앱(웹)의 firebaseConfig 값을 붙여 넣으세요.
+// Firebase 웹 앱 설정 (공개돼도 되는 값 — 보안은 Firestore 규칙이 담당)
 export const FIREBASE_CONFIG = {
-  apiKey: "여기에_apiKey",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  "apiKey": "AIzaSyBNsV5DMjh1QaDECWLQb9_VFJYUXMmx3_4",
+  "authDomain": "winter-planner-8f6ae.firebaseapp.com",
+  "projectId": "winter-planner-8f6ae",
+  "storageBucket": "winter-planner-8f6ae.firebasestorage.app",
+  "messagingSenderId": "528438925345",
+  "appId": "1:528438925345:web:df722229e3f344b66d6b60"
 };
