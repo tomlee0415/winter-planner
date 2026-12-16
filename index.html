@@ -352,6 +352,14 @@ button.sc-col { cursor: pointer; }
 .rrow .track { grid-column: 1 / -1; height: 6px; background: var(--surface); border-radius: 99px; overflow: hidden; }
 .rrow .track i { display: block; height: 100%; border-radius: 99px; }
 .rtot { font-size: 13px; color: var(--muted); margin: 0; }
+.rrow .rv .btn { margin-left: 6px; }
+.redit { grid-column: 1 / -1; display: grid; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); margin-top: 4px; }
+.er { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0; }
+.er .ed { min-width: 64px; font-size: 13px; }
+.er .eu { font-size: 13px; color: var(--muted); }
+.er input.field { width: 84px; padding: 6px 8px; }
+.er select.field { width: auto; padding: 6px 8px; }
+.timer-box .manual { flex-basis: 100%; }
 .clock { font-size: 28px; letter-spacing: .02em; line-height: 1.2; }
 .timer-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .btn.stop { background: var(--today); border-color: var(--today); }
@@ -1061,18 +1069,18 @@ button.sc-col { cursor: pointer; }
     DAYS.forEach(k => (getDay(k).sessions || []).forEach(ss => {
       if (!ss.t) return;
       const m = Number(ss.m) || Math.round(((Number(ss.b) || 0) - (Number(ss.a) || 0)) / 6e4);
-      if (m <= 0) return;
+      if (!m) return; // 직접 고친 기록(manual)은 음수일 수 있음
       tagged[ss.t] = (tagged[ss.t] || 0) + m;
-      out.push({ sid: ss.s || "", tid: ss.t, label: rangeLabel(ss.r, ss.n), text: ss.n || "", date: k, m });
+      out.push({ sid: ss.s || "", tid: ss.t, label: rangeLabel(ss.r, ss.n), text: ss.n || "", r: ss.r || "", n: ss.n || "", date: k, m });
     }));
     DAYS.forEach(k => (getDay(k).todos || []).forEach(t => {
       const left = (Number(t.spent) || 0) - (tagged[t.id] || 0);
-      if (left > 0) out.push({ sid: t.subjectId || "", tid: t.id, label: rangeLabel(t.range, t.text), text: t.text || "", date: null, m: left });
+      if (left > 0) out.push({ sid: t.subjectId || "", tid: t.id, label: rangeLabel(t.range, t.text), text: t.text || "", r: t.range || "", n: t.text || "", date: null, m: left });
     }));
     return out;
   }
   function byDateText(g) {
-    const parts = [...g.byDate.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1).map(([k, m]) => `${shortDate(k)} ${fmtH(m)}`);
+    const parts = [...g.byDate.entries()].filter(e => e[1] > 0).sort((a, b) => a[0] < b[0] ? -1 : 1).map(([k, m]) => `${shortDate(k)} ${fmtH(m)}`);
     if (g.legacy) parts.push(`날짜 없는 이전 기록 ${fmtH(g.legacy)}`);
     return parts.join(" · ");
   }
@@ -1081,15 +1089,64 @@ button.sc-col { cursor: pointer; }
     recs.forEach(r => {
       const key = keyOf(r);
       let g = map.get(key);
-      if (!g) map.set(key, g = { sid: r.sid, label: r.label, texts: new Set(), m: 0, legacy: 0, byDate: new Map(), first: null });
-      g.m += r.m;
+      if (!g) map.set(key, g = { key, sid: r.sid, label: r.label, texts: new Set(), m: 0, legacy: 0, byDate: new Map(), first: null, recs: [] });
+      g.m += r.m; g.recs.push(r);
       if (r.text && r.text !== r.label) g.texts.add(r.text);
-      if (r.date) { g.byDate.set(r.date, (g.byDate.get(r.date) || 0) + r.m); if (!g.first || r.date < g.first) g.first = r.date; }
+      if (r.date) { g.byDate.set(r.date, (g.byDate.get(r.date) || 0) + r.m); if (r.m > 0 && (!g.first || r.date < g.first)) g.first = r.date; }
       else g.legacy += r.m;
     });
     return [...map.values()];
   }
-  let rangeSubj = "";
+  /* 직접 고치기: 타이머 없이 시간 넣기·빼기. 기록(session)·할 일 기록(spent)·순공 시간(study)을 같이 맞춘다 */
+  const clampMin = v => Math.max(0, Math.min(1440, Math.round(Number(v) || 0)));
+  const taskDay = tid => DAYS.find(k => (getDay(k).todos || []).some(x => x.id === tid));
+  function bumpStudy(d, sid, delta) {
+    if (!subjById(sid)) return;
+    d.study = d.study || {};
+    const v = clampMin((Number(d.study[sid]) || 0) + delta);
+    if (v) d.study[sid] = v; else delete d.study[sid];
+  }
+  function addManual(date, info, delta) {
+    delta = Math.round(delta); if (!delta || !info) return;
+    const sid = subjById(info.sid) ? info.sid : "";
+    editDay(date, d => {
+      d.sessions = (d.sessions || []).concat({ s: sid, t: info.tid, r: info.r || "", n: info.n || "", m: delta, manual: true });
+      bumpStudy(d, sid, delta);
+    });
+    const loc = taskDay(info.tid);
+    if (loc) editTask(loc, info.tid, t => { t.spent = Math.max(0, (Number(t.spent) || 0) + delta); });
+  }
+  function setLegacy(g, want) {
+    let delta = clampMin(want) - g.legacy;
+    const L = g.recs.filter(r => !r.date).sort((a, b) => b.m - a.m);
+    for (const r of L) {
+      if (!delta) break;
+      const take = delta > 0 ? delta : Math.max(delta, -r.m);
+      const loc = taskDay(r.tid); if (!loc) continue;
+      editDay(loc, d => { const t = d.todos.find(x => x.id === r.tid); if (t) t.spent = Math.max(0, (Number(t.spent) || 0) + take); bumpStudy(d, t && t.subjectId, take); });
+      delta -= take;
+    }
+  }
+  const lastRec = (recs, date) => { const c = recs.filter(r => r.date === date); return (c.length ? c : recs)[(c.length ? c : recs).length - 1]; };
+  function rangeEditor(g) {
+    const box = h("div", { class: "redit" });
+    const minInput = (val, label, onSet) => {
+      const inp = h("input", { class: "field num", type: "number", min: 0, max: 1440, step: 1, inputMode: "numeric", value: String(val), "aria-label": label + " 분" });
+      inp.addEventListener("change", () => { const v = clampMin(inp.value); if (v !== val) { onSet(v); renderAll(true); } else inp.value = String(val); });
+      return inp;
+    };
+    [...g.byDate.entries()].filter(e => e[1] > 0).sort((a, b) => a[0] < b[0] ? -1 : 1).forEach(([k, m]) =>
+      box.append(h("div", { class: "er" }, h("span", { class: "ed", text: shortDate(k) }), minInput(m, shortDate(k), v => addManual(k, lastRec(g.recs, k), v - m)), h("span", { class: "eu", text: "분" }))));
+    if (g.legacy > 0) box.append(h("div", { class: "er" }, h("span", { class: "ed", text: "날짜 없음" }), minInput(g.legacy, "날짜 없는 이전 기록", v => setLegacy(g, v)), h("span", { class: "eu", text: "분" })));
+    const dsel = h("select", { class: "field", "aria-label": "날짜" }, DAYS.map(k => h("option", { value: k, text: shortDate(k) })));
+    dsel.value = todayIdx >= 0 ? todayKey : (g.first || DAYS[0]);
+    const add = h("input", { class: "field num", type: "number", min: 0, max: 1440, step: 1, inputMode: "numeric", placeholder: "분", "aria-label": "넣을 시간(분)" });
+    box.append(h("form", { class: "er", onsubmit: e => { e.preventDefault(); const v = clampMin(add.value); if (!v) return; addManual(dsel.value, lastRec(g.recs, dsel.value), v); renderAll(true); } },
+      dsel, add, h("span", { class: "eu", text: "분" }), h("button", { class: "btn small", type: "submit", text: "넣기" })));
+    box.append(h("p", { class: "note", text: "숫자를 바꾸면 바로 저장돼요. 0으로 하면 그 날 기록이 지워지고, 과목 순공 시간도 같이 바뀌어요." }));
+    return box;
+  }
+  let rangeSubj = "", rangeEdit = null;
   function renderRanges() {
     const root = document.getElementById("range-body"); if (!root) return;
     root.textContent = "";
@@ -1104,19 +1161,23 @@ button.sc-col { cursor: pointer; }
       h("button", { class: "fchip", type: "button", "aria-pressed": String(rangeSubj === s.id), onclick: () => { rangeSubj = s.id; renderRanges(); } },
         s.color ? h("i", { class: "dot", style: "background:" + s.color }) : null, s.name))));
     const pick = recs.filter(r => !rangeSubj || (rangeSubj === "none" ? !known(r.sid) : r.sid === rangeSubj));
-    const groups = groupRecords(pick, r => (known(r.sid) ? r.sid : "") + "\u0000" + r.label.toLowerCase())
+    const groups = groupRecords(pick, r => (known(r.sid) ? r.sid : "") + "\u0000" + r.label.toLowerCase()).filter(g => g.m > 0 || g.key === rangeEdit)
       .sort((a, b) => (a.first || "9") < (b.first || "9") ? -1 : (a.first || "9") > (b.first || "9") ? 1 : b.m - a.m);
     const total = groups.reduce((s, g) => s + g.m, 0), max = Math.max(1, ...groups.map(g => g.m));
     root.append(h("p", { class: "rtot" }, "합계 ", h("b", { text: fmtH(total) }), ` · 범위 ${groups.length}개`));
+    if (rangeEdit && !groups.some(g => g.key === rangeEdit)) rangeEdit = null;
     root.append(h("ul", { class: "rlist" }, groups.map(g => {
       const sb = subjById(g.sid), fill = h("i");
       fill.style.width = (g.m / max * 100) + "%"; fill.style.background = sb ? sb.color : "var(--muted)";
       const texts = [...g.texts];
       return h("li", { class: "rrow" },
         h("span", { class: "rn" }, !rangeSubj && sb ? h("i", { class: "dot", style: "background:" + sb.color, title: sb.name }) : null, g.label),
-        h("span", { class: "rv num", text: fmtH(g.m) }),
+        h("span", { class: "rv" }, h("span", { class: "num", text: fmtH(Math.max(0, g.m)) }), " ",
+          h("button", { class: "btn ghost small", type: "button", "aria-expanded": String(rangeEdit === g.key), text: rangeEdit === g.key ? "닫기" : "수정",
+            onclick: () => { rangeEdit = rangeEdit === g.key ? null : g.key; renderRanges(); } })),
         h("div", { class: "track" }, fill),
-        h("span", { class: "rd", text: (texts.length ? "할 일: " + texts.join(", ") + " · " : "") + byDateText(g) }));
+        h("span", { class: "rd", text: (texts.length ? "할 일: " + texts.join(", ") + " · " : "") + byDateText(g) }),
+        rangeEdit === g.key ? rangeEditor(g) : null);
     })));
   }
   // 한 할 일의 기록 내역 (전날에서 가져온 할 일이면 원래 할 일 기록까지)
@@ -1130,11 +1191,12 @@ button.sc-col { cursor: pointer; }
     if (!recs.length) return null;
     const rows = [];
     const dates = [...new Set(recs.filter(r => r.date).map(r => r.date))].sort();
-    dates.forEach(k => groupRecords(recs.filter(r => r.date === k), r => r.label.toLowerCase()).forEach(g =>
+    dates.forEach(k => groupRecords(recs.filter(r => r.date === k), r => r.label.toLowerCase()).filter(g => g.m > 0).forEach(g =>
       rows.push(h("li", { class: "rrow" }, h("span", { class: "rn", text: `${shortDate(k)} · ${g.label}` }), h("span", { class: "rv num", text: fmtH(g.m) })))));
-    groupRecords(recs.filter(r => !r.date), r => r.label.toLowerCase()).forEach(g =>
+    groupRecords(recs.filter(r => !r.date), r => r.label.toLowerCase()).filter(g => g.m > 0).forEach(g =>
       rows.push(h("li", { class: "rrow" }, h("span", { class: "rn", text: `이전 기록 · ${g.label}` }), h("span", { class: "rv num", text: fmtH(g.m) }))));
     const total = recs.reduce((s, r) => s + r.m, 0);
+    if (!rows.length) return null;
     return h("div", { class: "sec" },
       h("div", { class: "sec-head" }, h("h3", { text: "기록 내역" }), h("span", { class: "label", text: "합계 " + fmtH(total) })),
       h("ul", { class: "rlist" }, rows));
@@ -1325,7 +1387,13 @@ button.sc-col { cursor: pointer; }
       h("div", null, h("span", { class: "label", text: "공부 타이머" }),
         h("div", { class: "clock num", "data-timer": isRun ? "1" : null, text: isRun ? fmtClock(Date.now() - running.start) : "00:00:00" })),
       h("div", { class: "timer-actions" },
-        h("button", { class: "btn" + (isRun ? " stop" : ""), type: "button", text: isRun ? "정지하고 기록" : "시작", onclick: () => isRun ? stopTimer() : startTimer(k, t.id) }))));
+        h("button", { class: "btn" + (isRun ? " stop" : ""), type: "button", text: isRun ? "정지하고 기록" : "시작", onclick: () => isRun ? stopTimer() : startTimer(k, t.id) })),
+      (() => {
+        const inp = h("input", { class: "field num", id: "tmi-" + t.id, type: "number", min: 0, max: 1440, step: 1, inputMode: "numeric", placeholder: "분", "aria-label": "직접 넣을 시간(분)" });
+        return h("form", { class: "er manual", onsubmit: e => { e.preventDefault(); const v = clampMin(inp.value); if (!v) return;
+          addManual(k, { tid: t.id, sid: t.subjectId, r: t.range, n: t.text }, v); renderAll(true); } },
+          h("span", { class: "label", text: "직접 입력" }), inp, h("span", { class: "eu", text: "분" }), h("button", { class: "btn ghost small", type: "submit", text: "넣기" }));
+      })()));
 
     const hist = taskHistory(t); if (hist) body.append(hist);
 
