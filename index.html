@@ -760,12 +760,21 @@ button.sc-col { cursor: pointer; }
       onclick: () => { addOpen = !addOpen; renderSheet(); if (addOpen) { const el = document.getElementById("todo-input"); if (el) el.focus(); } } });
 
     // carry over unfinished from previous day
+    // 범위·예상 시간·세부 단계·메모는 그대로 가져오고, 타이머 기록(spent)은 전날 것이라 새로 시작
+    const carryCopy = t => {
+      const n = { id: uid(), text: t.text, subjectId: t.subjectId, done: false, from: t.id };
+      if (t.range) n.range = t.range;
+      if (t.est) n.est = t.est;
+      if (t.note) n.note = t.note;
+      if (t.steps && t.steps.length) n.steps = t.steps.map(s => ({ id: uid(), text: s.text, done: !!s.done }));
+      return n;
+    };
     let carry = null;
     if (i > 0) {
       const prev = getDay(DAYS[i - 1]);
       const left = prev.todos.filter(t => !t.done && !d.todos.some(y => y.from === t.id));
       if (left.length) carry = h("button", { class: "btn ghost small", type: "button", text: `전날 못 한 일 ${left.length}개 가져오기`,
-        onclick: () => { edit(x => left.forEach(t => x.todos.push(Object.assign({ id: uid(), text: t.text, subjectId: t.subjectId, done: false, from: t.id }, t.range ? { range: t.range } : {})))); renderSheet(); renderAside(); } });
+        onclick: () => { edit(x => left.forEach(t => x.todos.push(carryCopy(t)))); renderSheet(); renderAside(); } });
     }
     sheet.append(h("div", { class: "sec" },
       h("div", { class: "sec-head" }, h("h3", { text: "할 일" }),
