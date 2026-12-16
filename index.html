@@ -561,6 +561,7 @@ button.sc-col { cursor: pointer; }
     if (!db || !id) {
       store.mode = "local"; dirty.clear();
       setStatus("local", "이 기기에만 저장");
+      renderAll(true);
       return;
     }
     store.mode = "db";
@@ -716,7 +717,28 @@ button.sc-col { cursor: pointer; }
 
   /* ---------- day sheet ---------- */
   function edit(fn) { const d = clone(getDay(selected)); fn(d); days[selected] = d; touch(selected); }
+  // 예전에 가져온 할 일은 범위·예상 시간 등이 비어 있으니, 한 번만 원래 할 일에서 빈 칸을 채운다
+  function backfillCarried(k) {
+    if (!(store.mode === "local" || store.ready)) return;
+    const need = getDay(k).todos.filter(t => t.from && !t.filled);
+    if (!need.length) return;
+    const where = new Map();
+    DAYS.forEach(dk => (getDay(dk).todos || []).forEach(x => where.set(x.id, x)));
+    editDay(k, d => d.todos.forEach(t => {
+      if (!t.from || t.filled) return;
+      t.filled = true;
+      const seen = new Set([t.id]);
+      for (let src = where.get(t.from); src && !seen.has(src.id); src = src.from ? where.get(src.from) : null) {
+        seen.add(src.id);
+        if (!t.range && src.range) t.range = src.range;
+        if (!t.est && src.est) t.est = src.est;
+        if (!t.note && src.note) t.note = src.note;
+        if (!(t.steps && t.steps.length) && src.steps && src.steps.length) t.steps = src.steps.map(s => ({ id: uid(), text: s.text, done: !!s.done }));
+      }
+    }));
+  }
   function renderSheet() {
+    backfillCarried(selected);
     const sheet = document.getElementById("sheet"); sheet.textContent = "";
     const k = selected, i = idxOf(k), date = parse(k), d = getDay(k);
     const done = d.todos.filter(t => t.done).length;
@@ -762,7 +784,7 @@ button.sc-col { cursor: pointer; }
     // carry over unfinished from previous day
     // 범위·예상 시간·세부 단계·메모는 그대로 가져오고, 타이머 기록(spent)은 전날 것이라 새로 시작
     const carryCopy = t => {
-      const n = { id: uid(), text: t.text, subjectId: t.subjectId, done: false, from: t.id };
+      const n = { id: uid(), text: t.text, subjectId: t.subjectId, done: false, from: t.id, filled: true };
       if (t.range) n.range = t.range;
       if (t.est) n.est = t.est;
       if (t.note) n.note = t.note;
@@ -1205,6 +1227,7 @@ button.sc-col { cursor: pointer; }
 
   function renderDetail() {
     const k = detailKey; if (!k) return;
+    backfillCarried(k);
     const i = idxOf(k), date = parse(k), d = getDay(k);
     const done = d.todos.filter(t => t.done).length;
     const est = d.todos.reduce((s, t) => s + (Number(t.est) || 0), 0);
