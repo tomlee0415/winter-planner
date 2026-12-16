@@ -1186,25 +1186,11 @@ button.sc-col { cursor: pointer; }
     est.addEventListener("change", () => up(x => { x.est = Math.max(0, Math.min(1440, Math.round(Number(est.value) || 0))); }));
     body.append(h("div", { class: "fields" }, fld("할 일", name), fld("과목", subjSel), fld("범위 · 분량", range), fld("예상 시간(분)", est)));
 
-    const adj = delta => up((x, dd) => {
-      const before = Number(x.spent) || 0, after = Math.max(0, before + delta), diff = after - before;
-      x.spent = after;
-      if (diff && x.subjectId && subjById(x.subjectId)) {
-        dd.study = dd.study || {};
-        const v = Math.max(0, Math.min(1440, (Number(dd.study[x.subjectId]) || 0) + diff));
-        if (v) dd.study[x.subjectId] = v; else delete dd.study[x.subjectId];
-      }
-    });
-    const spentM = Number(t.spent) || 0;
     body.append(h("div", { class: "timer-box" },
       h("div", null, h("span", { class: "label", text: "공부 타이머" }),
         h("div", { class: "clock num", "data-timer": isRun ? "1" : null, text: isRun ? fmtClock(Date.now() - running.start) : "00:00:00" })),
       h("div", { class: "timer-actions" },
-        h("button", { class: "btn" + (isRun ? " stop" : ""), type: "button", text: isRun ? "정지하고 기록" : "시작", onclick: () => isRun ? stopTimer() : startTimer(k, t.id) }),
-        h("button", { class: "btn ghost small", type: "button", text: "−10분", disabled: !spentM, onclick: () => adj(-10) }),
-        h("button", { class: "btn ghost small", type: "button", text: "+10분", onclick: () => adj(10) })),
-      h("p", { class: "note", text: `기록된 시간 ${fmtH(spentM)}` + (t.est ? ` · 예상의 ${Math.round(spentM / t.est * 100)}%` : "") +
-        (sb ? ` · 기록하면 ${sb.name} 순공 시간에도 더해져요` : " · 과목을 정하면 순공 시간에도 더해져요") })));
+        h("button", { class: "btn" + (isRun ? " stop" : ""), type: "button", text: isRun ? "정지하고 기록" : "시작", onclick: () => isRun ? stopTimer() : startTimer(k, t.id) }))));
 
     const stepList = h("ul", { class: "steps" });
     steps.forEach(s => stepList.append(h("li", { class: s.done ? "done" : "" },
